@@ -45,3 +45,34 @@ test('routing decisions are deterministic for the same prompt', () => {
   assert.equal(resultA.response, resultB.response);
   assert.equal(resultA.cost, resultB.cost);
 });
+
+test('the cost ledger accumulates spend and savings pull over pull', () => {
+  const router = new Router();
+  const first = router.route('hi');
+  const second = router.route('hi'); // cache hit, costs nothing
+
+  assert.equal(first.pull, 1);
+  assert.equal(second.pull, 2);
+  assert.equal(second.totalSpent, first.totalSpent);
+  assert.equal(second.totalSaved, first.totalSaved + second.saved);
+  assert.equal(router.ledger.summary().pulls, 2);
+  assert.equal(router.ledger.summary().totalSaved, second.totalSaved);
+});
+
+test('cumulative savings across a prompt sequence is deterministic', () => {
+  const prompts = ['hi', 'hi', 'analyze and refactor this architecture in detail please', 'hi'];
+
+  const run = () => {
+    const router = new Router();
+    return prompts.map((p) => router.route(p));
+  };
+
+  const resultsA = run();
+  const resultsB = run();
+
+  assert.deepEqual(
+    resultsA.map((r) => r.totalSaved),
+    resultsB.map((r) => r.totalSaved)
+  );
+  assert.ok(resultsA[resultsA.length - 1].totalSaved > resultsA[0].totalSaved);
+});

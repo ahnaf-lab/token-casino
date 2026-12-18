@@ -7,9 +7,11 @@ then the reels are meant to reveal the routing decision, the cache outcome,
 and a running jackpot of dollars saved versus an "always call the expensive
 model" baseline.
 
-This milestone builds the router core only: the complexity heuristic, the
+So far this project has the router core (the complexity heuristic, the
 semantic cache, the fixture model provider, and the `Router` that ties them
-together. The slot-machine terminal UI is not built yet.
+together) plus a cost ledger that records the actual cost and baseline cost
+of every pull and keeps a running total of money saved. The slot-machine
+terminal UI is not built yet.
 
 ## Install
 
@@ -35,8 +37,23 @@ console.log(router.route('hi')); // same prompt -> cache hit, cost 0
 
 Each call to `route(prompt)` returns the complexity score, which fixture
 model was picked, whether the semantic cache served the answer, the cost of
-that call, and how much was saved versus always calling the expensive model
-(`totalSaved` accumulates across calls on the same `Router` instance).
+that call, and how much was saved versus always calling the expensive model.
+Every pull is also recorded in `router.ledger`, a `CostLedger`
+(`src/ledger.js`) that keeps the running `totalSpent`, `totalBaseline`, and
+`totalSaved` across calls on the same `Router` instance:
+
+```js
+const router = new Router();
+router.route('hi');
+router.route('hi'); // cache hit, costs nothing
+console.log(router.ledger.summary());
+// { pulls: 2, totalSpent: ..., totalBaseline: ..., totalSaved: ..., savingsRate: ... }
+console.log(router.ledger.history()); // one entry per pull, in order
+```
+
+Because the ledger only ever accumulates the numbers it's handed, replaying
+the same sequence of prompts through a fresh `Router` always produces the
+same `totalSpent`/`totalSaved` at every step.
 
 Run the test suite with:
 
@@ -46,13 +63,15 @@ npm test
 
 ## What this demonstrates
 
-- **Cost optimization (routing + caching):** `src/router.js`'s `Router.route`
-  scores each prompt with `scoreComplexity` (`src/complexity.js`) to decide
-  between a cheap and an expensive fixture model, and checks
-  `SemanticCache.lookup` (`src/cache.js`) first so a paraphrase of an earlier
-  prompt costs nothing. `Router` tracks `totalSpent` and `totalSaved` against
-  an always-expensive baseline, which is the number this milestone's logic
-  exists to minimize.
+- **Cost optimization (routing + caching + a cost ledger):** `src/router.js`'s
+  `Router.route` scores each prompt with `scoreComplexity`
+  (`src/complexity.js`) to decide between a cheap and an expensive fixture
+  model, and checks `SemanticCache.lookup` (`src/cache.js`) first so a
+  paraphrase of an earlier prompt costs nothing. Every pull's actual cost and
+  baseline cost are handed to `CostLedger.record` (`src/ledger.js`), which
+  keeps the running `totalSpent`, `totalBaseline`, and `totalSaved` — the
+  numbers this milestone's logic exists to minimize, and what the jackpot
+  display will read from.
 - **Prompt engineering (versioning, testing, auto-optimization):** not part
   of this milestone. The project only has the router core so far; prompt
   versioning and optimization will be added in a later milestone.
@@ -72,9 +91,15 @@ npm test
   Two prompts that share enough of their words are treated as the same
   request. This keeps caching deterministic and dependency-free while still
   catching paraphrases, not just exact string matches.
+- **Cost ledger:** `CostLedger` in `src/ledger.js` stores one entry per pull
+  (cost, baseline cost, saved, and running totals) and derives `totalSaved`
+  as `totalBaseline - totalSpent` on every read rather than accumulating it
+  separately, so the running savings figure can't drift out of sync with the
+  per-pull numbers it's built from.
 
 ## Status
 
 Built autonomously, one milestone at a time, and gated on its tests passing.
-This milestone (router core) is implemented and tested; the slot-machine UI,
-jackpot display, and prompt-engineering milestones are not yet built.
+The router core and cost ledger are implemented and tested; the
+slot-machine UI, jackpot display, and prompt-engineering milestones are not
+yet built.

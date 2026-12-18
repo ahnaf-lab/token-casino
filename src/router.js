@@ -3,12 +3,13 @@
 const { scoreComplexity, DEFAULT_THRESHOLD } = require('./complexity');
 const { SemanticCache, DEFAULT_SIMILARITY_THRESHOLD } = require('./cache');
 const { MODELS, complete } = require('./provider');
+const { CostLedger } = require('./ledger');
 
 /**
  * Routes a prompt to a cheap or expensive fixture model based on a
- * complexity score, consulting a semantic cache first. Tracks how much was
- * spent versus how much an "always call the expensive model" baseline would
- * have cost, which is the number the slot machine's jackpot is built from.
+ * complexity score, consulting a semantic cache first. Every pull is
+ * recorded in a CostLedger against an "always call the expensive model"
+ * baseline, which is the number the slot machine's jackpot is built from.
  */
 class Router {
   constructor({
@@ -17,8 +18,7 @@ class Router {
   } = {}) {
     this.complexityThreshold = complexityThreshold;
     this.cache = new SemanticCache(cacheSimilarityThreshold);
-    this.totalSpent = 0;
-    this.totalSaved = 0;
+    this.ledger = new CostLedger();
   }
 
   route(prompt) {
@@ -27,38 +27,37 @@ class Router {
     const baselineCost = MODELS.expensive.costPerCall;
 
     const cacheHit = this.cache.lookup(prompt);
+    let cost;
+    let responseText;
     if (cacheHit) {
-      const saved = baselineCost;
-      this.totalSaved += saved;
-      return {
-        prompt,
-        complexity,
-        model: chosenModel,
-        cacheHit: true,
-        response: cacheHit.response.text,
-        cost: 0,
-        saved,
-        totalSpent: this.totalSpent,
-        totalSaved: this.totalSaved,
-      };
+      cost = 0;
+      responseText = cacheHit.response.text;
+    } else {
+      const response = complete(chosenModel, prompt);
+      this.cache.store(prompt, response);
+      cost = response.cost;
+      responseText = response.text;
     }
 
-    const response = complete(chosenModel, prompt);
-    this.cache.store(prompt, response);
-    const saved = baselineCost - response.cost;
-    this.totalSpent += response.cost;
-    this.totalSaved += saved;
+    const entry = this.ledger.record({
+      cost,
+      baselineCost,
+      model: chosenModel,
+      cacheHit: Boolean(cacheHit),
+    });
 
     return {
       prompt,
       complexity,
       model: chosenModel,
-      cacheHit: false,
-      response: response.text,
-      cost: response.cost,
-      saved,
-      totalSpent: this.totalSpent,
-      totalSaved: this.totalSaved,
+      cacheHit: Boolean(cacheHit),
+      response: responseText,
+      cost: entry.cost,
+      saved: entry.saved,
+      pull: entry.pull,
+      totalSpent: entry.totalSpent,
+      totalSaved: entry.totalSaved,
+      totalBaseline: entry.totalBaseline,
     };
   }
 }
