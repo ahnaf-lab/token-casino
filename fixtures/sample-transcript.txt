@@ -1,0 +1,7 @@
+# Sample transcript for `node src/cli.js --replay`. One prompt per line;
+# blank lines and lines starting with '#' are ignored.
+hi
+summarize this long design document in detail
+summarize this long design document in detail
+refactor and analyze the following code for performance regressions
+hi

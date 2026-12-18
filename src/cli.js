@@ -3,6 +3,7 @@
 const readline = require('node:readline');
 const { Router } = require('./router');
 const { playSpin, renderFrame, finalSymbols } = require('./slotmachine');
+const { runReplay, readTranscriptFile } = require('./replay');
 
 const EXIT_COMMANDS = new Set(['exit', 'quit', ':q']);
 
@@ -56,8 +57,48 @@ async function runInteractive(router, { input = process.stdin, output = process.
   rl.close();
 }
 
+function formatReplaySummary(summary) {
+  const pct = (summary.savingsRate * 100).toFixed(1);
+  return `replay complete: ${summary.pulls} pull(s), ${formatUsd(summary.totalSpent)} spent, ` +
+    `${formatUsd(summary.totalSaved)} saved of ${formatUsd(summary.totalBaseline)} baseline (${pct}% savings)`;
+}
+
+// Non-interactive entry point for CI: reads a transcript file (one recorded
+// prompt per line) and routes every line through a fresh Router, with no
+// spin animation and no stdin/TTY access. `json` switches the output to a
+// single machine-readable object instead of the human-readable lines, for
+// callers that want to assert on the result in a pipeline.
+function runReplayFile(path, { log = console.log, json = false } = {}) {
+  const text = readTranscriptFile(path);
+  const { results, summary } = runReplay(text);
+
+  if (json) {
+    log(JSON.stringify({ results, summary }));
+    return { results, summary };
+  }
+
+  for (const result of results) {
+    log(`> ${result.prompt}`);
+    log(describePull(result));
+  }
+  log(formatReplaySummary(summary));
+  return { results, summary };
+}
+
 async function main(argv) {
-  const promptArg = argv.slice(2).join(' ').trim();
+  const args = argv.slice(2);
+  const replayIndex = args.indexOf('--replay');
+
+  if (replayIndex !== -1) {
+    const path = args[replayIndex + 1];
+    if (!path) {
+      throw new Error('--replay requires a transcript file path');
+    }
+    runReplayFile(path, { json: args.includes('--json') });
+    return;
+  }
+
+  const promptArg = args.join(' ').trim();
   const router = new Router();
 
   if (promptArg) {
@@ -75,4 +116,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { main, pull, describePull, runInteractive };
+module.exports = { main, pull, describePull, runInteractive, runReplayFile, formatReplaySummary };

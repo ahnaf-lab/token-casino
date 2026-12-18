@@ -10,11 +10,12 @@ model" baseline.
 So far this project has the router core (the complexity heuristic, the
 semantic cache, the fixture model provider, and the `Router` that ties them
 together), a cost ledger that records the actual cost and baseline cost of
-every pull and keeps a running total of money saved, and the slot-machine
-terminal UI itself: an interactive session where each line you type is a
+every pull and keeps a running total of money saved, the slot-machine
+terminal UI itself (an interactive session where each line you type is a
 pull of the lever, reels spin and land on that pull's outcome, and the
-jackpot (total dollars saved) keeps growing for as long as the session is
-open.
+jackpot keeps growing for as long as the session is open), and a replay
+mode that feeds a recorded transcript of prompts through the same router
+non-interactively, for running the whole thing unattended in CI.
 
 ## Install
 
@@ -66,6 +67,37 @@ arguments, which is handy for scripting or quick checks:
 node src/cli.js "summarize this document for me please"
 ```
 
+### Replay mode
+
+For CI, `--replay` feeds a recorded transcript (one prompt per line; blank
+lines and lines starting with `#` are comments) through a fresh router with
+no animation and no stdin, printing one block per prompt plus a final
+summary:
+
+```
+npm run replay -- fixtures/sample-transcript.txt
+```
+```
+> hi
+[ LEMON   | BAR     | BELL    ]
+model=cheap cache=MISS cost=$0.0002 saved=$0.0298
+jackpot: $0.0298 saved over 1 pull(s) (spent $0.0002 of a $0.0300 baseline)
+...
+replay complete: 5 pull(s), $0.0304 spent, $0.1196 saved of $0.1500 baseline (79.7% savings)
+```
+
+Add `--json` for a single machine-readable line (`{ results, summary }`)
+instead, for a CI step that wants to assert on the numbers rather than parse
+text:
+
+```
+node src/cli.js --replay fixtures/sample-transcript.txt --json
+```
+
+Because the router and its semantic cache are both deterministic, replaying
+the same transcript file always produces the same per-pull results and the
+same final summary — the point of running it in CI at all.
+
 The router is also usable as a plain library, independent of the CLI:
 
 ```js
@@ -116,6 +148,10 @@ npm test
   those same numbers to decide what the reels land on, and `src/cli.js`
   (`describePull`) prints the running jackpot after every pull — the cost
   savings this milestone's logic exists to produce, made visible.
+  `src/replay.js` (`runReplay`) and the `--replay` flag in `src/cli.js`
+  (`runReplayFile`) feed a whole recorded transcript through the same
+  router non-interactively, so the savings a CI run produces are exactly
+  reproducible from the transcript file alone.
 - **Prompt engineering (versioning, testing, auto-optimization):** not part
   of this milestone. The project has the router core, cost ledger, and
   slot-machine UI so far; prompt versioning and optimization will be added
@@ -153,10 +189,20 @@ npm test
   as `totalBaseline - totalSpent` on every read rather than accumulating it
   separately, so the running savings figure can't drift out of sync with the
   per-pull numbers it's built from.
+- **Replay mode:** `src/replay.js` parses a transcript into a list of
+  prompts (`parseTranscript`) and routes them through a fresh `Router` in
+  order (`runReplay`), with no TTY, no stdin, and no spin animation — just
+  the route results and the ledger's final summary. `src/cli.js` wires this
+  up behind `--replay <file>` (`runReplayFile`), so CI can run
+  `npm run replay -- some-transcript.txt` against a fixture file
+  (`fixtures/sample-transcript.txt`) and get deterministic, scriptable
+  output; `--json` switches that output to one machine-readable object for
+  pipelines that want to assert on the numbers directly.
 
 ## Status
 
 Built autonomously, one milestone at a time, and gated on its tests passing.
-The router core, cost ledger, and slot-machine terminal UI (reel animation,
-jackpot display) are implemented and tested; the prompt-engineering
-milestones (versioning, testing, automatic optimization) are not yet built.
+The router core, cost ledger, slot-machine terminal UI (reel animation,
+jackpot display), and a non-interactive replay mode for CI are implemented
+and tested; the prompt-engineering milestones (versioning, testing,
+automatic optimization) are not yet built.

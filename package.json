@@ -5,6 +5,7 @@
   "main": "src/router.js",
   "scripts": {
     "start": "node src/cli.js",
+    "replay": "node src/cli.js --replay",
     "test": "node --test"
   },
   "license": "MIT",
