@@ -53,6 +53,7 @@ class Router {
       cacheHit: Boolean(cacheHit),
       response: responseText,
       cost: entry.cost,
+      baselineCost: entry.baselineCost,
       saved: entry.saved,
       pull: entry.pull,
       totalSpent: entry.totalSpent,

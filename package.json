@@ -4,6 +4,7 @@
   "description": "A terminal slot-machine that spins real routing decisions from a cost-aware LLM router and semantic cache.",
   "main": "src/router.js",
   "scripts": {
+    "start": "node src/cli.js",
     "test": "node --test"
   },
   "license": "MIT",

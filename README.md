@@ -3,15 +3,18 @@
 A terminal slot-machine where every pull sends a prompt through a real,
 deterministic cost-aware router. The router picks between a cheap and an
 expensive fixture model using a complexity heuristic and a semantic cache,
-then the reels are meant to reveal the routing decision, the cache outcome,
+then three reels spin and land on the routing decision, the cache outcome,
 and a running jackpot of dollars saved versus an "always call the expensive
 model" baseline.
 
 So far this project has the router core (the complexity heuristic, the
 semantic cache, the fixture model provider, and the `Router` that ties them
-together) plus a cost ledger that records the actual cost and baseline cost
-of every pull and keeps a running total of money saved. The slot-machine
-terminal UI is not built yet.
+together), a cost ledger that records the actual cost and baseline cost of
+every pull and keeps a running total of money saved, and the slot-machine
+terminal UI itself: an interactive session where each line you type is a
+pull of the lever, reels spin and land on that pull's outcome, and the
+jackpot (total dollars saved) keeps growing for as long as the session is
+open.
 
 ## Install
 
@@ -24,8 +27,46 @@ library (`node:test`, `node:assert`), so install just sets up the project.
 
 ## Usage
 
-The router is a plain library for now; there is no CLI yet. Use it from a
-script or the REPL:
+Run the slot machine:
+
+```
+npm start
+```
+
+This opens an interactive session. Type a prompt and press enter to "pull
+the lever": the router scores and routes that prompt for real, three reels
+spin and land on the outcome, and a running jackpot is printed underneath.
+Type `exit` (or `quit`, or press Ctrl+D) to leave.
+
+```
+token-casino: type a prompt and press enter to pull the lever ("exit" to quit)
+> hi
+[ LEMON   | BAR     | BELL    ]
+model=cheap cache=MISS cost=$0.0002 saved=$0.0298
+jackpot: $0.0298 saved over 1 pull(s) (spent $0.0002 of a $0.0300 baseline)
+> hi
+[ LEMON   | STAR    | SEVEN   ]
+model=cheap cache=HIT cost=$0.0000 saved=$0.0300
+jackpot: $0.0598 saved over 2 pull(s) (spent $0.0002 of a $0.0600 baseline)
+```
+
+The three reels are read directly off that pull's route result
+(`src/slotmachine.js`): the first shows which fixture model tier was called
+(`LEMON` cheap / `DIAMOND` expensive), the second shows the semantic cache
+outcome (`STAR` hit / `BAR` miss), and the third shows how much of the
+baseline cost that pull actually saved (`SEVEN` jackpot — a cache hit saved
+the whole baseline; `BELL` win — routed cheap, partial savings; `CHERRY`
+push — routed expensive with nothing saved). The jackpot line is the same
+running `totalSaved`/`totalSpent`/`totalBaseline` the cost ledger keeps.
+
+You can also run a single pull non-interactively by passing the prompt as
+arguments, which is handy for scripting or quick checks:
+
+```
+node src/cli.js "summarize this document for me please"
+```
+
+The router is also usable as a plain library, independent of the CLI:
 
 ```js
 const { Router } = require('./src/router');
@@ -36,11 +77,12 @@ console.log(router.route('hi')); // same prompt -> cache hit, cost 0
 ```
 
 Each call to `route(prompt)` returns the complexity score, which fixture
-model was picked, whether the semantic cache served the answer, the cost of
-that call, and how much was saved versus always calling the expensive model.
-Every pull is also recorded in `router.ledger`, a `CostLedger`
-(`src/ledger.js`) that keeps the running `totalSpent`, `totalBaseline`, and
-`totalSaved` across calls on the same `Router` instance:
+model was picked, whether the semantic cache served the answer, the cost and
+baseline cost of that call, and how much was saved versus always calling the
+expensive model. Every pull is also recorded in `router.ledger`, a
+`CostLedger` (`src/ledger.js`) that keeps the running `totalSpent`,
+`totalBaseline`, and `totalSaved` across calls on the same `Router`
+instance:
 
 ```js
 const router = new Router();
@@ -63,18 +105,21 @@ npm test
 
 ## What this demonstrates
 
-- **Cost optimization (routing + caching + a cost ledger):** `src/router.js`'s
-  `Router.route` scores each prompt with `scoreComplexity`
+- **Cost optimization (routing + caching + a cost ledger + a live display):**
+  `src/router.js`'s `Router.route` scores each prompt with `scoreComplexity`
   (`src/complexity.js`) to decide between a cheap and an expensive fixture
   model, and checks `SemanticCache.lookup` (`src/cache.js`) first so a
   paraphrase of an earlier prompt costs nothing. Every pull's actual cost and
   baseline cost are handed to `CostLedger.record` (`src/ledger.js`), which
-  keeps the running `totalSpent`, `totalBaseline`, and `totalSaved` — the
-  numbers this milestone's logic exists to minimize, and what the jackpot
-  display will read from.
+  keeps the running `totalSpent`, `totalBaseline`, and `totalSaved`. The
+  slot machine in `src/slotmachine.js` (`finalSymbols`, `savingsTier`) reads
+  those same numbers to decide what the reels land on, and `src/cli.js`
+  (`describePull`) prints the running jackpot after every pull — the cost
+  savings this milestone's logic exists to produce, made visible.
 - **Prompt engineering (versioning, testing, auto-optimization):** not part
-  of this milestone. The project only has the router core so far; prompt
-  versioning and optimization will be added in a later milestone.
+  of this milestone. The project has the router core, cost ledger, and
+  slot-machine UI so far; prompt versioning and optimization will be added
+  in a later milestone.
 
 ## Design notes
 
@@ -91,6 +136,18 @@ npm test
   Two prompts that share enough of their words are treated as the same
   request. This keeps caching deterministic and dependency-free while still
   catching paraphrases, not just exact string matches.
+- **Slot machine:** `src/slotmachine.js` maps a route result onto three reel
+  symbols — model tier, cache hit/miss, and a "savings tier" derived from
+  `saved / baselineCost` (a cache hit saves the whole baseline, cheap routing
+  saves part of it, expensive routing with no cache hit saves nothing). The
+  spin animation (`buildSpinFrames`) is seeded from the pull number with a
+  small PRNG (`mulberry32`), not `Math.random`, so the decoy frames before
+  the reels land are reproducible too — kept in the spirit of a project
+  that's otherwise entirely deterministic. `src/cli.js` runs the interactive
+  loop (one `Router` instance kept alive for the whole session, so the
+  jackpot accumulates pull over pull) and is the only place that touches
+  `process.stdin`/`stdout` directly; everything it calls into is a pure
+  function that tests exercise without a real terminal or real timers.
 - **Cost ledger:** `CostLedger` in `src/ledger.js` stores one entry per pull
   (cost, baseline cost, saved, and running totals) and derives `totalSaved`
   as `totalBaseline - totalSpent` on every read rather than accumulating it
@@ -100,6 +157,6 @@ npm test
 ## Status
 
 Built autonomously, one milestone at a time, and gated on its tests passing.
-The router core and cost ledger are implemented and tested; the
-slot-machine UI, jackpot display, and prompt-engineering milestones are not
-yet built.
+The router core, cost ledger, and slot-machine terminal UI (reel animation,
+jackpot display) are implemented and tested; the prompt-engineering
+milestones (versioning, testing, automatic optimization) are not yet built.

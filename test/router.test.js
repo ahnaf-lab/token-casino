@@ -35,6 +35,13 @@ test('repeating a prompt is a cache hit that costs nothing and saves the baselin
   assert.equal(second.response, first.response);
 });
 
+test('route() reports baselineCost so callers can compute a savings ratio for a pull', () => {
+  const router = new Router();
+  const result = router.route('hi');
+  assert.ok(result.baselineCost > 0);
+  assert.equal(result.saved, result.baselineCost - result.cost);
+});
+
 test('routing decisions are deterministic for the same prompt', () => {
   const routerA = new Router();
   const routerB = new Router();
