@@ -13,9 +13,11 @@ together), a cost ledger that records the actual cost and baseline cost of
 every pull and keeps a running total of money saved, the slot-machine
 terminal UI itself (an interactive session where each line you type is a
 pull of the lever, reels spin and land on that pull's outcome, and the
-jackpot keeps growing for as long as the session is open), and a replay
-mode that feeds a recorded transcript of prompts through the same router
-non-interactively, for running the whole thing unattended in CI.
+jackpot keeps growing for as long as the session is open), a replay mode
+that feeds a recorded transcript of prompts through the same router
+non-interactively, for running the whole thing unattended in CI, and a set
+of golden tests that pin a fixed prompt sequence to the exact reel symbols,
+spin-animation frames, and final jackpot it must produce.
 
 ## Install
 
@@ -135,6 +137,20 @@ Run the test suite with:
 npm test
 ```
 
+### Golden tests
+
+`test/golden.test.js` runs the recorded `fixtures/sample-transcript.txt`
+transcript through a fresh `Router` and asserts the *exact* result: each
+pull's model choice, cache outcome, cost, running jackpot, reel symbols, and
+one pull's full spin-animation frame sequence, plus the final summary,
+against literal expected values. Everything the router touches is
+deterministic (the fixture provider, the token-set cache, and the
+pull-seeded PRNG in `src/slotmachine.js`), so these values never drift
+between runs — a golden test here catches any change that quietly shifts
+the complexity heuristic, the cache threshold, the fixture costs, or the
+reel-symbol mapping, even if it would still pass the property-based
+assertions in the other test files.
+
 ## What this demonstrates
 
 - **Cost optimization (routing + caching + a cost ledger + a live display):**
@@ -151,7 +167,11 @@ npm test
   `src/replay.js` (`runReplay`) and the `--replay` flag in `src/cli.js`
   (`runReplayFile`) feed a whole recorded transcript through the same
   router non-interactively, so the savings a CI run produces are exactly
-  reproducible from the transcript file alone.
+  reproducible from the transcript file alone. `test/golden.test.js` locks
+  that reproducibility in as a test: it pins the fixed transcript fixture to
+  the literal reel symbols and jackpot totals it must produce, so a later
+  change that silently shifts routing, caching, or cost numbers fails a
+  test instead of just quietly changing the dashboard.
 - **Prompt engineering (versioning, testing, auto-optimization):** not part
   of this milestone. The project has the router core, cost ledger, and
   slot-machine UI so far; prompt versioning and optimization will be added
@@ -203,6 +223,7 @@ npm test
 
 Built autonomously, one milestone at a time, and gated on its tests passing.
 The router core, cost ledger, slot-machine terminal UI (reel animation,
-jackpot display), and a non-interactive replay mode for CI are implemented
-and tested; the prompt-engineering milestones (versioning, testing,
-automatic optimization) are not yet built.
+jackpot display), a non-interactive replay mode for CI, and a golden-test
+suite pinning a fixed prompt sequence to its exact reel outcomes and
+jackpot are implemented and tested; the prompt-engineering milestones
+(versioning, testing, automatic optimization) are not yet built.
